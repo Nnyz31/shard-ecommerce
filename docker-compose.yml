@@ -1,0 +1,59 @@
+services:
+  shard0:
+    image: postgres:16
+    container_name: shard0
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: shop
+    command: ["postgres", "-c", "max_prepared_transactions=20"]
+    ports:
+      - "5433:5432"
+    volumes:
+      - shard0_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  shard1:
+    image: postgres:16
+    container_name: shard1
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: shop
+    command: ["postgres", "-c", "max_prepared_transactions=20"]
+    ports:
+      - "5434:5432"
+    volumes:
+      - shard1_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  shard2:
+    image: postgres:16
+    container_name: shard2
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: shop
+    command: ["postgres", "-c", "max_prepared_transactions=20"]
+    ports:
+      - "5435:5432"
+    volumes:
+      - shard2_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  shard0_data:
+  shard1_data:
+  shard2_data:
