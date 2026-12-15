@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const { Pool } = require('pg');
 
 const N = parseInt(process.env.SHARD_COUNT || '3');
@@ -27,6 +28,9 @@ const shardOf = (customerId) => customerId % N;
 
 const app = express();
 app.use(express.json());
+
+// BARIS BARU: sajikan halaman web dari folder "public" (alamat /)
+app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (req, res) => res.json({ ok: true, shardCount: N }));
 

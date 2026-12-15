@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toko Terdistribusi - Sharding PostgreSQL</title>
+<style>
+:root{--bg:#f5f7fa;--card:#fff;--tx:#1a2433;--mu:#5b6778;--ac:#1f4e8c;--bd:#d9e0ea;--ok:#1a7f4b;--er:#b3261e;--wa:#9a6700;--hd:#eef3fa}
+@media (prefers-color-scheme:dark){:root{--bg:#10161f;--card:#18212d;--tx:#e6ebf2;--mu:#9aa7b8;--ac:#6aa5f0;--bd:#2b3747;--ok:#4cc38a;--er:#ff7b72;--wa:#e3b341;--hd:#1f2a39}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--tx);line-height:1.5}
+header{padding:18px 20px;border-bottom:1px solid var(--bd);background:var(--card)}
+h1{margin:0;font-size:20px}
+header small{color:var(--mu)}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;background:var(--hd);border:1px solid var(--bd);margin-left:6px}
+nav{display:flex;gap:6px;padding:10px 20px;flex-wrap:wrap}
+nav button{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{max-width:980px;margin:0 auto;padding:0 20px 40px}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:14px}
+.card h2{margin:0 0 10px;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.stat{background:var(--hd);border-radius:8px;padding:12px}
+.stat b{display:block;font-size:22px}.stat span{font-size:12px;color:var(--mu)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--bd)}
+th{background:var(--hd)}
+.wrap{overflow-x:auto}
+input,button.go{font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+button.go{background:var(--ac);color:#fff;border-color:var(--ac);cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.msg{padding:10px 12px;border-radius:8px;font-size:14px;margin-top:10px;border:1px solid var(--bd)}
+.ok{color:var(--ok)}.er{color:var(--er)}.wa{color:var(--wa)}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--hd);padding:10px;border-radius:8px;font-size:12px;margin:8px 0 0}
+.muted{color:var(--mu);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Toko Terdistribusi <span id="cfg" class="badge">memuat...</span></h1>
+  <small>Database terdistribusi: sharding PostgreSQL, scatter-gather, dan transaksi lintas shard (2PC)</small>
+</header>
+<nav id="nav">
+  <button data-t="dash" class="on">Dashboard</button>
+  <button data-t="cust">Pelanggan</button>
+  <button data-t="prod">Produk</button>
+  <button data-t="trf">Transfer saldo (2PC)</button>
+</nav>
+<main>
+
+<section id="dash" class="on">
+  <div class="card"><h2>Statistik pesanan (agregasi lintas shard)</h2>
+    <div id="stats" class="muted">Memuat...</div></div>
+  <div class="card"><h2>Pelanggan per kota (GROUP BY lintas shard)</h2>
+    <div id="cities" class="wrap muted">Memuat...</div></div>
+  <button class="go" id="reload">Muat ulang</button>
+</section>
+
+<section id="cust">
+  <div class="card"><h2>Cari satu pelanggan (query satu shard)</h2>
+    <div class="row"><input id="cid" type="number" min="1" placeholder="ID pelanggan, mis. 7" value="7">
+    <button class="go" id="find">Cari</button></div>
+    <div id="one" class="muted">Rumus: shard = id mod jumlah shard.</div></div>
+  <div class="card"><h2>Daftar pelanggan (scatter-gather)</h2>
+    <div class="row"><input id="lim" type="number" min="1" max="1000" value="20" style="width:90px">
+    <button class="go" id="list">Tampilkan</button></div>
+    <div id="many" class="wrap muted">Klik Tampilkan.</div></div>
+</section>
+
+<section id="prod">
+  <div class="card"><h2>Katalog produk (tabel replika)</h2>
+    <div id="prods" class="wrap muted">Memuat...</div></div>
+</section>
+
+<section id="trf">
+  <div class="card"><h2>Transfer saldo antar pelanggan</h2>
+    <p class="muted">Jika pengirim dan penerima berada di shard berbeda, sistem memakai Two-Phase Commit. Contoh: 7 (shard 1) ke 9 (shard 0) pada 3 shard.</p>
+    <div class="row">
+      <input id="from" type="number" placeholder="ID pengirim" value="7">
+      <input id="to" type="number" placeholder="ID penerima" value="9">
+      <input id="amt" type="number" placeholder="Jumlah (Rp)" value="10000">
+      <button class="go" id="send">Kirim</button>
+    </div>
+    <div id="trfout"></div></div>
+  <div class="card"><h2>Saldo saat ini</h2>
+    <div class="row"><button class="go" id="bal">Cek saldo pengirim dan penerima</button></div>
+    <div id="balout" class="muted"></div></div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rp = n => 'Rp' + Number(n).toLocaleString('id-ID');
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  let j = null; try { j = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, data: j };
+}
+function tbl(head, rows) {
+  return '<table><tr>' + head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' +
+    rows.map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</table>';
+}
+function warn(d) {
+  return d && d.partial ? '<p class="wa">Hasil tidak lengkap: shard ' + esc(d.failedShards.join(', ')) + ' tidak menjawab.</p>' : '';
+}
+
+// tab
+$('nav').addEventListener('click', e => {
+  const t = e.target.dataset.t; if (!t) return;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b === e.target));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === t));
+});
+
+async function loadDash() {
+  const h = await api('/health');
+  $('cfg').textContent = h.ok ? h.data.shardCount + ' shard aktif' : 'server tidak terjangkau';
+  const s = await api('/stats/orders');
+  if (s.ok) {
+    const d = s.data;
+    $('stats').innerHTML = warn(d) + '<div class="grid">' +
+      '<div class="stat"><b>' + d.totalOrders + '</b><span>Total pesanan</span></div>' +
+      '<div class="stat"><b>' + rp(d.totalRevenue) + '</b><span>Total pendapatan</span></div>' +
+      '<div class="stat"><b>' + rp(d.avgOrderValue) + '</b><span>Rata-rata per pesanan</span></div></div>' +
+      '<div class="wrap" style="margin-top:12px">' +
+      tbl(['Shard', 'Pesanan', 'Pendapatan'], d.perShard.map(x => ['shard' + x.shard, x.orders, rp(x.revenue)])) + '</div>';
+  } else $('stats').innerHTML = '<span class="er">Gagal memuat statistik.</span>';
+  const c = await api('/stats/cities');
+  $('cities').innerHTML = c.ok ? warn(c.data) + tbl(['Kota', 'Pelanggan'], c.data.data.map(x => [x.city, x.customers]))
+                               : '<span class="er">Gagal memuat.</span>';
+}
+async function loadProducts() {
+  const r = await api('/products');
+  $('prods').innerHTML = r.ok
+    ? '<p class="muted">Dilayani oleh shard ' + esc(r.data.servedBy) + ' (' + r.data.count + ' produk)</p>' +
+      tbl(['ID', 'Nama', 'Kategori', 'Harga'], r.data.data.map(p => [p.product_id, p.name, p.category, rp(p.price)]))
+    : '<span class="er">Semua shard tidak tersedia.</span>';
+}
+$('find').onclick = async () => {
+  const id = $('cid').value;
+  const r = await api('/customers/' + encodeURIComponent(id));
+  if (r.ok) {
+    const d = r.data.data;
+    $('one').innerHTML = '<p class="ok">Ditemukan di shard ' + esc(r.data.shard) + '</p>' +
+      tbl(['ID', 'Nama', 'Email', 'Kota', 'Saldo'], [[d.customer_id, d.name, d.email, d.city, rp(d.balance)]]);
+  } else {
+    $('one').innerHTML = '<p class="er">' + esc((r.data && r.data.error) || 'Gagal') + '</p>';
+  }
+};
+$('list').onclick = async () => {
+  const r = await api('/customers?limit=' + encodeURIComponent($('lim').value));
+  $('many').innerHTML = r.ok
+    ? warn(r.data) + '<p class="muted">' + r.data.count + ' baris, digabung dari semua shard</p>' +
+      tbl(['ID', 'Nama', 'Email', 'Kota'], r.data.data.map(c => [c.customer_id, c.name, c.email, c.city]))
+    : '<span class="er">Gagal memuat.</span>';
+};
+$('send').onclick = async () => {
+  const body = { from: parseInt($('from').value), to: parseInt($('to').value), amount: Number($('amt').value) };
+  const r = await api('/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = r.data || {};
+  const cls = d.status === 'COMMITTED' ? 'ok' : (d.status === 'COMMIT_PENDING' ? 'wa' : 'er');
+  $('trfout').innerHTML = '<div class="msg"><b class="' + cls + '">' + esc(d.status || 'ERROR') + '</b>' +
+    (d.mode ? ' (mode ' + esc(d.mode) + ')' : '') + (d.reason ? ' - ' + esc(d.reason) : '') +
+    (d.error ? ' - ' + esc(d.error) : '') + '<pre>' + esc(JSON.stringify(d, null, 2)) + '</pre></div>';
+};
+$('bal').onclick = async () => {
+  const a = $('from').value, b = $('to').value;
+  const r = await api('/balance/' + encodeURIComponent(a) + '/' + encodeURIComponent(b));
+  $('balout').innerHTML = r.ok
+    ? tbl(['ID', 'Saldo'], Object.entries(r.data).map(([k, v]) => [k, isNaN(v) ? v : rp(v)]))
+    : '<span class="er">Gagal memuat.</span>';
+};
+$('reload').onclick = loadDash;
+loadDash(); loadProducts();
+</script>
+</body>
+</html>
